@@ -339,8 +339,19 @@ export default function SpatialClusterCanvas({
           return (
             <div
               key={m.id}
+              className="cluster-node-target"
+              onMouseDown={(e) => e.stopPropagation()}
               onMouseEnter={() => setHoveredMetaId(m.id)}
               onMouseLeave={() => setHoveredMetaId((prev) => (prev === m.id ? null : prev))}
+              onClick={() => {
+                const firstCluster = m.clusters[0];
+                if (!firstCluster) return;
+                if (firstCluster.id === selectedClusterId) {
+                  onSelectCluster(null);
+                } else {
+                  onSelectCluster(firstCluster.id);
+                }
+              }}
               style={{
                 position: 'absolute',
                 left: center.x - r,
