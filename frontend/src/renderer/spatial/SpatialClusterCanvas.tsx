@@ -260,6 +260,15 @@ export default function SpatialClusterCanvas({
 
   const activeMetaId = activeMeta?.id ?? null;
 
+  const hoveredMeta = hoveredMetaId
+    ? metaClusters.find((m) => m.id === hoveredMetaId) ?? null
+    : null;
+
+  const hoveredMetaSimilarity =
+    selectedCluster && hoveredMetaId && hoveredMetaId !== activeMetaId
+      ? cosineSimilarity(selectedCluster.centroid, metaCentroidMap[hoveredMetaId])
+      : null;
+
   const getMetaOpacity = (m: SpatialMetaCluster, isCenter: boolean): number => {
     if (hoveredMetaId === m.id) return 1;
     if (viewMode === 'focus' && !isCenter && selectedCluster) {
@@ -658,6 +667,54 @@ export default function SpatialClusterCanvas({
               {searchMatches?.[hoveredCluster.id] || 0} matches
             </div>
           )}
+        </div>
+      )}
+
+      {/* metacluster hover card */}
+      {hoveredMeta && (
+        <div style={styles.hoverCard}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 3,
+                background: hoveredMeta.color.accent,
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ fontWeight: 700, color: '#23283c' }}>
+              {hoveredMeta.title}
+            </span>
+          </div>
+          <div style={{ color: '#6b7288', fontFamily: MONO }}>
+            {hoveredMeta.clusters.length} clusters · {hoveredMeta.totalChunks} chunks
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {hoveredMeta.clusters.slice(0, 3).map((c) => (
+              <span key={c.id} style={{ fontSize: 10, color: '#4a5270' }}>
+                • {c.title}
+              </span>
+            ))}
+            {hoveredMeta.clusters.length > 3 && (
+              <span style={{ fontSize: 9, color: '#8b93b8' }}>
+                +{hoveredMeta.clusters.length - 3} more
+              </span>
+            )}
+          </div>
+          {viewMode === 'focus' &&
+            selectedCluster &&
+            hoveredMeta.id !== selectedCluster.metaClusterId &&
+            hoveredMetaSimilarity !== null && (
+              <div style={{ color: '#2f7d6d', fontFamily: MONO }}>
+                {(hoveredMetaSimilarity * 100).toFixed(1)}% similar to selection
+              </div>
+            )}
+          {viewMode === 'search' && metaMatchCounts[hoveredMeta.id] ? (
+            <div style={{ color: '#b3691e', fontFamily: MONO }}>
+              {metaMatchCounts[hoveredMeta.id]} matches
+            </div>
+          ) : null}
         </div>
       )}
     </div>
