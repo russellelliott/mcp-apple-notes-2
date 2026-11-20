@@ -1734,7 +1734,7 @@ def _build_search_results_from_raw(results, df_viz):
         idx = r.get('_chunk_index', r.get('chunk_index', 0))
         total = r.get('_total_chunks', r.get('total_chunks'))
         score = r.get('_relevance_score', 0)
-        preview = r.get('_matching_chunk_preview', '') or r.get('chunk_content', '')[:200]
+        preview = r.get('_matching_chunk_preview', '') or r.get('chunk_content', '')
         uk = f"{title}_{idx}"
         dt = str(display_topic_id_map.get(uk, cluster_id_map.get(uk, "-1")))
         bt = str(base_topic_id_map.get(uk, cluster_id_map.get(uk, "-1")))
@@ -1755,7 +1755,7 @@ def _build_search_results(filtered_df, df_viz):
     formatted, ids = [], []
     for _, row in filtered_df.iterrows():
         uk = str(row.get('unique_key', f"{row.get('title','')}_{row.get('chunk_index',0)}"))
-        preview = str(row.get('chunk_content', ''))[:200]
+        preview = str(row.get('chunk_content', ''))
         if pd.isna(preview) or preview == 'nan':
             preview = ''
         dt = str(row.get('display_topic_id', row.get('cluster_id', '-1')))
