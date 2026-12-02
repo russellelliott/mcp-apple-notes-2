@@ -147,6 +147,63 @@ const compareTopicIds = (a: string, b: string) => {
   return 0;
 };
 
+// URL regex: matches http:// or https:// followed by non-whitespace characters
+const URL_REGEX = /(https?:\/\/[^\s]+)/g;
+
+const parseTextWithLinks = (text: string): Array<{ type: 'text'; value: string } | { type: 'link'; href: string }> => {
+  const segments: Array<{ type: 'text'; value: string } | { type: 'link'; href: string }> = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = URL_REGEX.exec(text)) !== null) {
+    // Add plain text before this URL
+    if (match.index > lastIndex) {
+      segments.push({ type: 'text', value: text.slice(lastIndex, match.index) });
+    }
+    // Add the link segment
+    segments.push({ type: 'link', href: match[1] });
+    lastIndex = URL_REGEX.lastIndex;
+  }
+  // Add any remaining text after the last URL
+  if (lastIndex < text.length) {
+    segments.push({ type: 'text', value: text.slice(lastIndex) });
+  }
+  return segments;
+};
+
+const NoteContentDisplay: React.FC<{ text: string }> = ({ text }) => {
+  const segments = useMemo(() => parseTextWithLinks(text), [text]);
+
+  return (
+    <span>
+      {segments.map((segment, i) =>
+        segment.type === 'link' ? (
+          <a
+            key={i}
+            href={segment.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              color: '#0066cc',
+              textDecoration: 'underline',
+              cursor: 'pointer',
+              marginLeft: '2px',
+              marginRight: '2px',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            {segment.href}
+          </a>
+        ) : (
+          <span key={i}>{segment.value}</span>
+        ),
+      )}
+    </span>
+  );
+};
+
 const SegmentedRail = ({
   chunks,
   activeClusterIds,
@@ -2375,7 +2432,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                         Loading...
                       </div>
                     ) : (
-                      selectedNode.content || '(No content)'
+                      <NoteContentDisplay text={selectedNode.content || ''} />
                     )}
                   </div>
                 </div>
