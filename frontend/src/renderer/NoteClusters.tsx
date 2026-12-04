@@ -1958,6 +1958,12 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   ref={(el) => {
                     sidebarCardRefs.current[note.note_key] = el;
                   }}
+                  onClick={(e) => {
+                    if (selectedClusters.size === 0 && note.chunks.length > 0) {
+                      e.stopPropagation();
+                      handleInactiveRailClick(note, note.chunks[0]);
+                    }
+                  }}
                   style={{
                     padding: '10px',
                     marginBottom: '8px',
