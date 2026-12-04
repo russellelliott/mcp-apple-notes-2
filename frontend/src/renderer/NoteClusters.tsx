@@ -1283,31 +1283,9 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
        return;
      }
 
-     // Fetch notes for all selected clusters
-     if (selectedClusters.size === 0) {
-       // When no cluster is selected, fetch ALL notes from all clusters
-       setIsLoadingSidebar(true);
-       try {
-         const params = new URLSearchParams();
-         if (dateFrom) params.set('date_from', dateFrom);
-         if (dateTo) params.set('date_to', dateTo);
-         const response = await axios.get(
-           `http://127.0.0.1:8000/all_notes_sidebar?${params.toString()}`,
-         );
-         const notes = Array.isArray(response.data?.notes) ? response.data.notes : [];
-         setSidebarNotes(notes);
-         setLoadedSidebarCluster(null);  // null means "unselected"
-       } catch (error) {
-         console.error('Error loading all notes:', error);
-         setSidebarNotes([]);
-         setLoadedSidebarCluster(null);
-       } finally {
-         setIsLoadingSidebar(false);
-       }
-       return;
-     }
-
-     const clusterArray = Array.from(selectedClusters);
+     const clusterArray = selectedClusters.size === 0
+      ? Object.keys(clusterGroups)  // All clusters when no selection
+      : Array.from(selectedClusters);
     setIsLoadingSidebar(true);
     try {
        // Use cached filtered data when date range is specified
