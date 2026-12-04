@@ -84,7 +84,7 @@ interface HistorySidebarNoteData extends SidebarNoteData {
 type ClusterOrderMode = 'spike' | 'momentum';
 type SidebarMode = 'global' | 'history';
 type SearchLegendOrderMode = 'results' | 'similarity';
-type NotesSortMetric = 'modified' | 'size' | 'search';
+type NotesSortMetric = 'modified' | 'title' | 'size' | 'search';
 type SortDirection = 'desc' | 'asc';
 type ClusterSortMetric = 'recency' | 'momentum' | 'az' | 'size' | 'search' | 'history' | 'similarity';
 
@@ -1202,11 +1202,13 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
       let cmp = 0;
       if (notesSortMetric === 'size') {
         cmp = getSize(a) - getSize(b);
+      } else if (notesSortMetric === 'title') {
+        cmp = a.title.localeCompare(b.title, undefined, { numeric: true });
       } else {
         cmp = getModifiedTimestamp(a) - getModifiedTimestamp(b);
       }
 
-      if (cmp === 0) {
+      if (cmp === 0 && notesSortMetric !== 'title') {
         cmp = a.title.localeCompare(b.title, undefined, { numeric: true });
       }
 
@@ -1636,6 +1638,8 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
         let cmp = 0;
         if (notesSortMetric === 'size') {
           cmp = b.chunks.length - a.chunks.length;
+        } else if (notesSortMetric === 'title') {
+          cmp = a.title.localeCompare(b.title, undefined, { numeric: true });
         } else {
           const aTs = Date.parse(String(a.modification_date || ''));
           const bTs = Date.parse(String(b.modification_date || ''));
@@ -1644,7 +1648,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
           cmp = safeB - safeA;
         }
 
-        if (cmp === 0) {
+        if (cmp === 0 && notesSortMetric !== 'title') {
           cmp = a.title.localeCompare(b.title, undefined, { numeric: true });
         }
 
@@ -1831,6 +1835,57 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                     })}
                   </div>
                 </div>
+              )}
+            </div>
+
+            {/* Sort buttons */}
+            <div style={{ display: 'flex', gap: '6px', marginTop: '10px', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => { setNotesSortMetric('modified'); setNotesSortDirection(notesSortDirection === 'asc' ? 'desc' : 'asc'); }}
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '12px',
+                  borderRadius: '4px',
+                  border: '1px solid #d1d5db',
+                  backgroundColor: notesSortMetric === 'modified' ? '#3b82f6' : '#ffffff',
+                  color: notesSortMetric === 'modified' ? '#ffffff' : '#374151',
+                  cursor: 'pointer',
+                }}
+                title={notesSortDirection === 'asc' ? 'Sort by Date: Ascending (click to flip)' : 'Sort by Date: Descending (click to flip)'}
+              >
+                Sort by Date {notesSortDirection === 'asc' ? '↑' : '↓'}
+              </button>
+              <button
+                onClick={() => { setNotesSortMetric('title'); setNotesSortDirection(notesSortDirection === 'asc' ? 'desc' : 'asc'); }}
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '12px',
+                  borderRadius: '4px',
+                  border: '1px solid #d1d5db',
+                  backgroundColor: notesSortMetric === 'title' ? '#3b82f6' : '#ffffff',
+                  color: notesSortMetric === 'title' ? '#ffffff' : '#374151',
+                  cursor: 'pointer',
+                }}
+                title={notesSortDirection === 'asc' ? 'Sort by Title: Ascending (click to flip)' : 'Sort by Title: Descending (click to flip)'}
+              >
+                Sort by Title {notesSortDirection === 'asc' ? '↑' : '↓'}
+              </button>
+              {searchResults.length > 0 && (
+                <button
+                  onClick={() => { setNotesSortMetric('search'); setNotesSortDirection('asc'); }}
+                  style={{
+                    padding: '5px 10px',
+                    fontSize: '12px',
+                    borderRadius: '4px',
+                    border: notesSortMetric === 'search' ? '1px solid #3b82f6' : '1px solid #d1d5db',
+                    backgroundColor: notesSortMetric === 'search' ? '#3b82f6' : '#ffffff',
+                    color: notesSortMetric === 'search' ? '#ffffff' : '#374151',
+                    cursor: 'pointer',
+                  }}
+                  title="Sort by Search Order (order results appear in)"
+                >
+                  Sort by Search Order
+                </button>
               )}
             </div>
 
