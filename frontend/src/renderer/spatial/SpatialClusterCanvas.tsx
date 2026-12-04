@@ -293,7 +293,7 @@ export default function SpatialClusterCanvas({
       ? `centered on “${selectedCluster.title}”`
       : viewMode === 'search'
         ? `${totalMatches} matching cluster${totalMatches === 1 ? '' : 's'}`
-        : `${metaClusters.length} metaclusters · ${allClusters.length} clusters`;
+        : '';
 
   return (
     <div
@@ -591,51 +591,6 @@ export default function SpatialClusterCanvas({
         </button>
       </div>
 
-      <div style={styles.legend}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              width: 14,
-              height: 14,
-              borderRadius: '50%',
-              background: '#dfe3f4',
-              border: '1.5px solid #8b93b8',
-              display: 'inline-block',
-            }}
-          />
-          Metacluster
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: '50%',
-              background: '#5b64a8',
-              display: 'inline-block',
-            }}
-          />
-          Cluster
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: '50%',
-              background: '#5b64a8',
-              boxShadow: '0 0 0 3px rgba(91, 100, 168, 0.45)',
-              display: 'inline-block',
-            }}
-          />
-          Selected / match
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ width: 14, borderTop: '2px dashed #8b93b8', display: 'inline-block' }} />
-          Similarity web
-        </div>
-        <div style={{ opacity: 0.6 }}>scroll to zoom · drag to pan · click cluster to focus</div>
-      </div>
 
       {/* hover card */}
       {hoveredCluster && (
@@ -775,22 +730,6 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
     boxShadow: '0 2px 8px rgba(20, 24, 40, 0.06)',
-  },
-  legend: {
-    position: 'absolute',
-    bottom: 12,
-    left: 12,
-    zIndex: 50,
-    background: 'rgba(255, 255, 255, 0.92)',
-    backdropFilter: 'blur(8px)',
-    border: '1px solid rgba(60, 70, 110, 0.15)',
-    borderRadius: 10,
-    padding: '10px 12px',
-    fontSize: 10.5,
-    color: '#3a4058',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
   },
   hoverCard: {
     position: 'absolute',
