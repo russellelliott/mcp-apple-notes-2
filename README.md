@@ -26,7 +26,27 @@ To process a specific number of notes:
 ```
 This script iterates through notes and stops when the limit is reached. It is particularly useful for fetching older notes that may not have been covered in previous runs.
 
-### 3. Start Application
+### 3. Quick Sort Pipeline (Fast Incremental Update)
+A lightweight mode that assigns newly embedded chunks to existing clusters **without** re-running BERTopic, Ollama, or any text processing. It uses cosine similarity to the nearest cluster centroid — much faster when you already have a BERTopic model built and just need to sort in new notes.
+
+```bash
+# Quick-sort the full pipeline (no note limit)
+./run_pipeline.sh --quick-sort
+
+# Quick-sort with a note limit (process only the first N notes)
+./run_pipeline_limit.sh <number_of_notes> --quick-sort
+# Example: ./run_pipeline_limit.sh 50 --quick-sort
+```
+
+This pipeline:
+- Runs the server CLI to fetch new/modified notes (chunking + embedding handled by the CLI).
+- Calls `incremental_quick_sort.py` to assign those chunks to the closest existing cluster centroid by cosine similarity.
+- Recreates the FTS (full-text search) indexes.
+- Requires an existing BERTopic model — run the full pipeline at least once first.
+
+> **Note:** Place `--quick-sort` **after** the number argument when using `run_pipeline_limit.sh`.
+
+### 4. Start Application
 To start the full application (Backend API + Frontend UI):
 
 ```bash
