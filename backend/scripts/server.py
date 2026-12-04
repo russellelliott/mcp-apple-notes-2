@@ -1471,10 +1471,16 @@ async def get_all_notes_first_chunk(
 
     working_df = state.df_viz.copy()
 
+
+    # Early return if no data
+    if working_df.empty:
+        return {"notes": []}
     # Apply date filtering if specified
     if date_from or date_to:
         dt_from = pd.Timestamp(date_from) if date_from else pd.Timestamp.min
         dt_to = pd.Timestamp(date_to + " 23:59:59") if date_to else pd.Timestamp.max
+
+        # 1. Notes created/modified in window (existing behaviour)
         note_mask = pd.Series([False] * len(working_df), index=working_df.index)
         for field in ["creation_date", "modification_date"]:
             if field in working_df.columns:
@@ -1482,8 +1488,42 @@ async def get_all_notes_first_chunk(
                 note_mask |= (parsed >= dt_from) & (parsed <= dt_to)
         working_df = working_df[note_mask].copy()
 
+        # 2. Also include notes whose titles appear in notes_interactions with
+        #    an interaction event falling within the same date range.
+        titles_from_interactions: set = set()
+        try:
+            db_obj = NotesDatabase(db_path=DB_PATH)
+            _, interactions_table = db_obj.get_interactions_db()
+            if interactions_table is not None:
+                int_df = interactions_table.to_pandas()
+                if not int_df.empty and "interaction_log" in int_df.columns:
+                    for _, int_row in int_df.iterrows():
+                        int_title = str(int_row.get("title", "")).strip()
+                        if not int_title:
+                            continue
+                        events = _parse_interaction_events(int_row.get("interaction_log", "[]"))
+                        for ev in events:
+                            ev_date = _event_date(ev.get("dt", ""))
+                            if ev_date:
+                                ev_ts = pd.Timestamp(ev_date + " 12:00:00")
+                                if dt_from <= ev_ts <= dt_to:
+                                    titles_from_interactions.add(int_title)
+                                    break
+        except Exception as e:
+            print(f"Warning: could not load interactions for all_notes_first_chunk: {e}")
+
+        # Add ALL notes (from full dataframe) whose titles appear in the interactions table
+        # within the date range.  This catches notes whose creation/modification dates are
+        # outside the window but that the user interacted with during that period.
+        if titles_from_interactions:
+            interaction_note_rows = state.df_viz[state.df_viz["title"].astype(str).isin(titles_from_interactions)]
+            if not interaction_note_rows.empty:
+                working_df = pd.concat([working_df, interaction_note_rows], ignore_index=True)
+
+
     if working_df.empty:
         return {"notes": []}
+
 
     working_df['title'] = working_df['title'].astype(str)
     for col in ['creation_date', 'modification_date', 'cluster_label', 'display_topic_id']:
