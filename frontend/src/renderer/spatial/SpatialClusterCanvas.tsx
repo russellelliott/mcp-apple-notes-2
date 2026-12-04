@@ -58,11 +58,6 @@ const DIM_SIM_THRESHOLD = 0.5;
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 3;
 
-const MODE_META: Record<SpatialViewMode, { title: string; color: string }> = {
-  base: { title: '2D Semantic Map', color: '#5b64a8' },
-  focus: { title: 'Proximity Orbit', color: '#2f7d6d' },
-  search: { title: 'Search Results', color: '#b3691e' },
-};
 
 export default function SpatialClusterCanvas({
   metaClusters,
@@ -288,12 +283,6 @@ export default function SpatialClusterCanvas({
     );
   }
 
-  const modeSub =
-    viewMode === 'focus' && selectedCluster
-      ? `centered on “${selectedCluster.title}”`
-      : viewMode === 'search'
-        ? `${totalMatches} matching cluster${totalMatches === 1 ? '' : 's'}`
-        : '';
 
   return (
     <div
@@ -560,21 +549,6 @@ export default function SpatialClusterCanvas({
       </div>
 
       {/* ── overlay chrome ── */}
-      <div style={styles.banner}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ ...styles.modeDot, background: MODE_META[viewMode].color }} />
-          <span style={{ fontSize: 13, fontWeight: 700, color: '#23283c' }}>
-            {MODE_META[viewMode].title}
-          </span>
-          {selectedCluster && (
-            <button style={styles.clearBtn} onClick={() => onSelectCluster(null)}>
-              ✕ clear focus
-            </button>
-          )}
-        </div>
-        <div style={{ fontSize: 11, color: '#6b7288', marginTop: 4 }}>{modeSub}</div>
-      </div>
-
       <div style={styles.controls}>
         <button style={styles.controlBtn} title="Zoom out" onClick={() => zoomBy(1 / 1.3)}>
           −
@@ -691,31 +665,6 @@ export default function SpatialClusterCanvas({
 
 const styles: Record<string, CSSProperties> = {
   container: { position: 'relative', width: '100%', height: '100%', overflow: 'hidden', userSelect: 'none' },
-  banner: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    zIndex: 50,
-    background: 'rgba(255, 255, 255, 0.92)',
-    backdropFilter: 'blur(8px)',
-    border: '1px solid rgba(60, 70, 110, 0.15)',
-    borderRadius: 10,
-    padding: '10px 14px',
-    boxShadow: '0 4px 16px rgba(20, 24, 40, 0.08)',
-    maxWidth: 340,
-  },
-  modeDot: { width: 8, height: 8, borderRadius: '50%', display: 'inline-block', flexShrink: 0 },
-  clearBtn: {
-    marginLeft: 4,
-    fontSize: 10.5,
-    border: '1px solid rgba(60, 70, 110, 0.25)',
-    background: 'transparent',
-    color: '#4a5270',
-    borderRadius: 6,
-    padding: '2px 8px',
-    cursor: 'pointer',
-  },
-  controls: { position: 'absolute', top: 12, right: 12, zIndex: 50, display: 'flex', gap: 6 },
   controlBtn: {
     width: 30,
     height: 30,
