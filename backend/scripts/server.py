@@ -1460,6 +1460,83 @@ async def get_cluster_sidebar_filtered(
     return {"active_cluster_id": active_cluster_id, "notes": notes_list}
 
 
+@app.get("/all_notes_first_chunk")
+async def get_all_notes_first_chunk(
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    date_to: Optional[str] = Query(None, description="YYYY-MM-DD"),
+):
+    """Return ALL notes (first chunk of each) across ALL clusters."""
+    if state.df_viz.empty:
+        return {"notes": []}
+
+    working_df = state.df_viz.copy()
+
+    # Apply date filtering if specified
+    if date_from or date_to:
+        dt_from = pd.Timestamp(date_from) if date_from else pd.Timestamp.min
+        dt_to = pd.Timestamp(date_to + " 23:59:59") if date_to else pd.Timestamp.max
+        note_mask = pd.Series([False] * len(working_df), index=working_df.index)
+        for field in ["creation_date", "modification_date"]:
+            if field in working_df.columns:
+                parsed = pd.to_datetime(working_df[field], errors="coerce")
+                note_mask |= (parsed >= dt_from) & (parsed <= dt_to)
+        working_df = working_df[note_mask].copy()
+
+    if working_df.empty:
+        return {"notes": []}
+
+    working_df['title'] = working_df['title'].astype(str)
+    for col in ['creation_date', 'modification_date', 'cluster_label', 'display_topic_id']:
+        if col not in working_df.columns:
+            working_df[col] = '-1' if col in ['creation_date', 'modification_date'] else 'Unclustered'
+        else:
+            working_df[col] = working_df[col].astype(str)
+
+    # Build note keys
+    note_identity_cols = ['title', 'creation_date', 'modification_date']
+    note_keys_df = working_df[note_identity_cols].drop_duplicates().copy()
+    note_keys_df['note_key'] = (
+        note_keys_df['title'] + '|||' + note_keys_df['creation_date'] + '|||' + note_keys_df['modification_date']
+    )
+
+    merged = working_df.merge(note_keys_df, on=note_identity_cols, how='inner')
+    merged = merged.sort_values(['note_key', 'chunk_index'])
+
+    notes_list = []
+    for note_key, group in merged.groupby('note_key', sort=False):
+        title = str(group.iloc[0].get('title', ''))
+        creation_date = str(group.iloc[0].get('creation_date', ''))
+        modification_date = str(group.iloc[0].get('modification_date', ''))
+
+        # Only take the FIRST chunk (index 0)
+        chunk_index_val = int(group.iloc[0].get('chunk_index', 0))
+        chunk_cluster_id = str(group.iloc[0].get('display_topic_id', '-1'))
+
+        chunk_text = group.iloc[0].get('chunk_content', '')
+        if pd.isna(chunk_text) or chunk_text == '':
+            chunk_text = group.iloc[0].get('text', '')
+        if pd.isna(chunk_text):
+            chunk_text = ''
+
+        chunks = [{
+            "chunk_index": chunk_index_val,
+            "cluster_id": chunk_cluster_id,
+            "cluster_name": str(group.iloc[0].get('cluster_label', 'Unclustered')),
+            "in_cluster": chunk_cluster_id == chunk_cluster_id,  # always true for single-chunk
+            "text": str(chunk_text),
+        }]
+
+        notes_list.append({
+            "note_key": str(note_key),
+            "title": title,
+            "creation_date": creation_date,
+            "modification_date": modification_date,
+            "chunks": chunks,
+        })
+
+    return {"notes": notes_list}
+
+
 class FilteredNotesAllResponse(BaseModel):
     notes_by_cluster: Dict[str, List[Dict[str, Any]]]
 

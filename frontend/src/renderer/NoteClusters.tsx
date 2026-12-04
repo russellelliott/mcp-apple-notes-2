@@ -1283,9 +1283,21 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
        return;
      }
 
-     const clusterArray = selectedClusters.size === 0
-      ? Object.keys(clusterGroups)  // All clusters when no selection
-      : Array.from(selectedClusters);
+     // When no cluster selected, fetch all notes (first chunk each) in a single call
+     if (selectedClusters.size === 0) {
+       const params = new URLSearchParams();
+       if (dateFrom) params.set('date_from', dateFrom);
+       if (dateTo) params.set('date_to', dateTo);
+       const response = await axios.get(
+         `http://127.0.0.1:8000/all_notes_first_chunk?${params.toString()}`,
+       );
+       const notes = Array.isArray(response.data?.notes) ? response.data.notes : [];
+       setSidebarNotes(notes);
+       setLoadedSidebarCluster(null);
+       return;
+     }
+
+     const clusterArray = Array.from(selectedClusters);
     setIsLoadingSidebar(true);
     try {
        // Use cached filtered data when date range is specified
