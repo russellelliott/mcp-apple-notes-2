@@ -1284,14 +1284,30 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
      }
 
      // Fetch notes for all selected clusters
-    if (selectedClusters.size === 0) {
-      setSidebarNotes([]);
-      setLoadedSidebarCluster(null);
-      setIsLoadingSidebar(false);
-      return;
+     if (selectedClusters.size === 0) {
+       // When no cluster is selected, fetch ALL notes from all clusters
+       setIsLoadingSidebar(true);
+       try {
+         const params = new URLSearchParams();
+         if (dateFrom) params.set('date_from', dateFrom);
+         if (dateTo) params.set('date_to', dateTo);
+         const response = await axios.get(
+           `http://127.0.0.1:8000/all_notes_sidebar?${params.toString()}`,
+         );
+         const notes = Array.isArray(response.data?.notes) ? response.data.notes : [];
+         setSidebarNotes(notes);
+         setLoadedSidebarCluster(null);  // null means "unselected"
+       } catch (error) {
+         console.error('Error loading all notes:', error);
+         setSidebarNotes([]);
+         setLoadedSidebarCluster(null);
+       } finally {
+         setIsLoadingSidebar(false);
+       }
+       return;
      }
 
-    const clusterArray = Array.from(selectedClusters);
+     const clusterArray = Array.from(selectedClusters);
     setIsLoadingSidebar(true);
     try {
        // Use cached filtered data when date range is specified
@@ -1847,11 +1863,6 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
             <div ref={notesListRef} style={{ flex: 1, overflowY: 'auto', display: 'block' }}>
               {searchResults.length === 0 && searchQuery && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>No results found.</div>
-              )}
-              {searchResults.length === 0 && !searchQuery && selectedClusters.size === 0 && (
-                <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>
-                  Select clusters to view their notes.
-                </div>
               )}
               {dateFrom && dateTo && selectedClusters.size > 0 && allFilteredNotes !== null && displayedSidebarNotes.length === 0 && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>
