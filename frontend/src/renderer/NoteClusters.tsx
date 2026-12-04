@@ -2175,19 +2175,8 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   Clear
                  </button>
                )}
+              <span style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600 }}>{spatialMetaClusters.length} metaclusters · {spatialMetaClusters.flatMap(m => m.clusters).length} clusters</span>
              </div>
-
-              <div style={{
-                fontSize: '11px',
-                color: '#6b7280',
-                fontWeight: 600,
-                marginBottom: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}>
-                <span>{spatialMetaClusters.length} metaclusters · {spatialMetaClusters.flatMap(m => m.clusters).length} clusters</span>
-              </div>
 
              <div style={{
                flex: 1,
