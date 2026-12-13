@@ -504,10 +504,6 @@ const GetNoteSchema = z.object({
   creation_date: z.string().optional(),
 });
 
-const IndexNotesSchema = z.object({
-  mode: z.enum(["fresh", "incremental"]).optional().default("incremental"),
-});
-
 export const server = new Server(
   {
     name: "my-apple-notes-mcp",
@@ -535,26 +531,9 @@ export const shutdown = async () => {
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return {
     tools: [
-       {
-        name: "index-notes",
-        description:
-           "Index all my Apple Notes for Semantic Search using enhanced method that handles duplicate note titles better. Uses incremental mode by default to only process new/modified notes. Please tell the user that the sync takes couple of seconds up to couple of minutes depending on how many notes you have.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            mode: {
-              type: "string",
-              enum: ["fresh", "incremental"],
-              description: "fresh: reindex all notes from scratch, incremental: only process new/modified notes",
-              default: "incremental"
-             }
-            },
-          required: [],
-         },
-        },
-        {
-         name: "search-notes",
-         description: "Search Apple Notes by semantic query and/or date range. Supports 3 modes: (1) query only for semantic search, (2) query + date range for filtered semantic search, (3) date range only - returns all notes in range (useful for daily reflection — defaults to today if no dates given). All parameters are optional; modes are inferred server-side.",
+      {
+       name: "search-notes",
+       description: "Search Apple Notes by semantic query and/or date range. Supports 3 modes: (1) query only for semantic search, (2) query + date range for filtered semantic search, (3) date range only - returns all notes in range (useful for daily reflection — defaults to today if no dates given). All parameters are optional; modes are inferred server-side.",
          inputSchema: {
            type: "object",
            properties: {
@@ -1775,35 +1754,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, c) => {
   const { name, arguments: args } = request.params;
 
   try {
-    if (name === "index-notes") {
-       // Index notes - this requires direct Apple Notes access via JXA
-      const { notesTable } = await createNotesTable();
-      const { mode } = IndexNotesSchema.parse(args);
-      const { processed, totalChunks, failed, skipped, timeSeconds } = await fetchAndIndexAllNotes(notesTable, undefined, mode);
-      
-      let message = `Successfully indexed ${processed} notes into ${totalChunks} chunks in ${timeSeconds.toFixed(1)}s using enhanced method.\n\n` +
-         `📊 Summary:\n` +
-         `• Notes processed: ${processed}\n` +
-         `• Chunks created: ${totalChunks}\n` +
-         `• Failed: ${failed}\n`;
-      
-      if (skipped > 0) {
-        message += `• Skipped unchanged: ${skipped}\n`;
-       }
-      
-      message += `• Average chunks per note: ${processed > 0 ? (totalChunks/processed).toFixed(1) : '0'}\n` +
-         `• Processing time: ${timeSeconds.toFixed(1)} seconds\n` +
-         `• Mode: ${mode}\n\n` +
-         `✨ Enhanced indexing handles duplicate titles better by using creation dates!\n`;
-      
-      if (mode === 'incremental' && skipped > 0) {
-        message += `⚡ Incremental mode: Only processed new/modified notes. ${skipped} notes unchanged.\n`;
-       }
-      
-      message += `Your notes are now ready for semantic search using the "search-notes" tool!`;
-      
-      return createTextResponse(message);
-     } else if (name === "search-notes") {
+     if (name === "search-notes") {
        // Unified search endpoint - proxy to FastAPI backend
        // Supports 3 modes: (1) query only, (2) query + date range, (3) date range only
       const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:8000";
