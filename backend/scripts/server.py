@@ -225,6 +225,7 @@ class SearchResult(BaseModel):
     unique_key: str
     title: str
     creation_date: Optional[Any] = None
+    modification_date: Optional[Any] = None
     chunk_index: int
     total_chunks: Optional[int] = None
     distance: float
@@ -1858,6 +1859,7 @@ def _build_search_results_from_raw(results, df_viz):
         formatted.append(SearchResult(
             unique_key=uk, title=title,
             creation_date=r.get('creation_date'),
+            modification_date=r.get('modification_date'),
             chunk_index=int(idx) if isinstance(idx, (int, float, str)) else 0,
             total_chunks=int(total) if total is not None else None,
             distance=float(score), cluster_id=dt, base_topic_id=bt,
@@ -1883,6 +1885,7 @@ def _build_search_results(filtered_df, df_viz):
             unique_key=uk,
             title=str(row.get('title', '')),
             creation_date=row.get('creation_date'),
+            modification_date=row.get('modification_date'),
             chunk_index=int(chunk_index_val) if pd.notna(chunk_index_val) else 0,
             total_chunks=int(total_chunks_val) if pd.notna(total_chunks_val) else None,
             distance=0.0,

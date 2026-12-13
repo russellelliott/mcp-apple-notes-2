@@ -1789,7 +1789,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, c) => {
 
       // Format results for display
       const summary = (data.results || []).slice(0, 20).map((r: any) => 
-          `• ${r.title} [created: ${r.creation_date || "unknown"}] [chunk ${r.chunk_index}/${r.total_chunks}] (cluster: ${r.cluster_label}, score: ${r.distance.toFixed(3)})\n     ${r.preview || ""}`
+          `• ${r.title} [created: ${r.creation_date || "unknown"}] [modified: ${r.modification_date || "unknown"}] [chunk ${r.chunk_index}/${r.total_chunks}] (cluster: ${r.cluster_label}, score: ${r.distance.toFixed(3)})\n     ${r.preview || ""}`
        ).join("\n\n");
 
       return {
