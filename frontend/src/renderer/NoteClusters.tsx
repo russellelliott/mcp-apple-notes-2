@@ -284,6 +284,8 @@ export default function NoteClusters() {
    const [dateTo, setDateTo] = useState<string>('');
    const [allFilteredNotes, setAllFilteredNotes] = useState<Record<string, SidebarNoteData[]> | null>(null);
    const [selectedSearchNotes, setSelectedSearchNotes] = useState<Set<string>>(new Set());
+  // ── Search query persistence: the last query that was searched (for "showing results for" display) ──
+  const [savedSearchQuery, setSavedSearchQuery] = useState<string | null>(null);
   const [searchLegendOrderMode, setSearchLegendOrderMode] = useState<SearchLegendOrderMode>('results');
   const [sidebarNotes, setSidebarNotes] = useState<SidebarNoteData[]>([]);
   const [isLoadingSidebar, setIsLoadingSidebar] = useState(false);
@@ -581,9 +583,12 @@ export default function NoteClusters() {
   const runSearch = useCallback(() => {
     const query = (searchInputRef.current?.value || "").trim();
     if (query === '') {
+      setSavedSearchQuery(null);
       setSearchResults([]);
       return;
     }
+    // Persist the search query for the "showing results for" display
+    setSavedSearchQuery(query);
     setIsSearching(true);
     (async () => {
       try {
@@ -601,6 +606,7 @@ export default function NoteClusters() {
   }, []);
   const clearSearch = useCallback(() => {
     if (searchInputRef.current) searchInputRef.current.value = "";
+    setSavedSearchQuery(null);
     setSearchResults([]);
     setIsSearching(false);
   }, []);
@@ -1213,6 +1219,71 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
   const hasActiveClusterFilter = selectedClusters.size > 0;
   const visibleLabels = displayedClusterLabels;
 
+  // ── Date filter active? (used to determine viewMode for SpatialClusterCanvas) ──
+  const isDateFilterActive = !!(dateFrom || dateTo);
+
+  // ── Per-cluster note counts for filtered mode (date filter only) ──
+  // Maps clusterId -> count of notes in that cluster within the date range.
+  const clusterVisibleNoteCounts = useMemo<SearchMatchCounts | undefined>(() => {
+    if (!isDateFilterActive || !allFilteredNotes) return undefined;
+    const map: SearchMatchCounts = {};
+    const clusters = Object.values(allFilteredNotes);
+    for (const noteList of clusters) {
+      for (const note of noteList) {
+        const clusterId = note.chunks[0]?.cluster_id || '-1';
+        map[clusterId] = (map[clusterId] || 0) + 1;
+      }
+    }
+    return map;
+  }, [allFilteredNotes, isDateFilterActive]);
+
+  // ── Visible note keys: the union of search + date filtered note unique_keys ──
+  // When both search and date filters are active, this is the intersection.
+  // Used by SpatialClusterCanvas to determine which clusters to render.
+  const visibleNoteKeys = useMemo<Set<string> | undefined>(() => {
+    // No filters: show all (undefined)
+    if (searchResults.length === 0 && !isDateFilterActive) return undefined;
+
+    // Only date filter: get all unique_keys from allFilteredNotes
+    if (searchResults.length === 0 && allFilteredNotes) {
+      const keys = new Set<string>();
+      const clusters = Object.values(allFilteredNotes);
+      for (const noteList of clusters) {
+        for (const note of noteList) {
+          keys.add(note.note_key);
+        }
+      }
+      return keys;
+    }
+
+    // Only search filter: get all unique_keys from search results
+    if (allFilteredNotes && !isDateFilterActive) {
+      const keys = new Set<string>();
+      for (const r of searchResults) {
+        keys.add(r.unique_key);
+      }
+      return keys;
+    }
+
+    // Both filters: intersection of search results AND date-filtered notes
+    const dateNoteKeys = new Set<string>();
+    if (allFilteredNotes) {
+      const clusters = Object.values(allFilteredNotes);
+      for (const noteList of clusters) {
+        for (const note of noteList) {
+          dateNoteKeys.add(note.note_key);
+        }
+      }
+    }
+    const keys = new Set<string>();
+    for (const r of searchResults) {
+      if (dateNoteKeys.has(r.unique_key)) {
+        keys.add(r.unique_key);
+      }
+    }
+    return keys;
+  }, [searchResults, allFilteredNotes, isDateFilterActive, dateFrom, dateTo]);
+
    // ── Batch fetch all filtered notes when date range changes ──
    useEffect(() => {
      let active = true;
@@ -1809,6 +1880,23 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   </button>
                 )}
               </div>
+              {/* Search query indicator — shown when a search is active */}
+              {(searchResults.length > 0 || (savedSearchQuery && searchResults.length === 0)) && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    padding: '6px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    fontSize: '12px',
+                    color: '#1e40af',
+                    fontWeight: 500,
+                  }}
+                >
+                  showing results for "{savedSearchQuery}"
+                </div>
+              )}
               {selectedClusterSummaries.length > 0 && (
                 <div
                   style={{
@@ -2283,6 +2371,10 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   }}
                  searchMatches={spatialSearchMatches}
                  isSearchActive={!!(searchInputRef.current?.value?.trim()) && searchResults.length > 0 && selectedClusters.size === 0}
+                  isDateFilterActive={isDateFilterActive}
+                  clusterVisibleNoteCounts={clusterVisibleNoteCounts}
+                  visibleNoteKeys={visibleNoteKeys}
+                  searchQueryText={savedSearchQuery}
                 />
               </div>
           </div>

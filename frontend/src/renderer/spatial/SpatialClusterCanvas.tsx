@@ -47,7 +47,20 @@ interface SpatialClusterCanvasProps {
   onSelectCluster: (clusterId: string | null) => void;
   /** Optional search highlighting: clusterId -> match count */
   searchMatches?: SearchMatchCounts;
+  /** Whether a search query is active (for search view mode: metaclusters always visible, clusters filtered) */
   isSearchActive?: boolean;
+  /** Whether a date filter is active (for filtered view mode: both metaclusters and clusters filtered) */
+  isDateFilterActive?: boolean;
+  /** Per-cluster note counts for filtered mode (date filter only) — used to determine which clusters to render */
+  clusterVisibleNoteCounts?: SearchMatchCounts;
+  /** Optional search query text displayed to the user (for "showing results for" indicator) */
+  searchQuery?: string;
+  /** Whether search results should be sorted by semantic distance (for re-ordering clusters by distance) */
+  sortClustersByDistance?: boolean;
+  /** The note unique_keys that are visible given current filters (used to determine which clusters to render) */
+  visibleNoteKeys?: Set<string>;
+  /** The label of the last active search query (for displaying "showing results for" text) */
+  searchQueryText?: string | null;
 }
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -65,6 +78,10 @@ export default function SpatialClusterCanvas({
   onSelectCluster,
   searchMatches,
   isSearchActive,
+  isDateFilterActive,
+  clusterVisibleNoteCounts,
+  visibleNoteKeys,
+  searchQueryText,
 }: SpatialClusterCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -111,7 +128,13 @@ export default function SpatialClusterCanvas({
     [metaClusters, selectedCluster],
   );
 
-  const viewMode: SpatialViewMode = selectedCluster ? 'focus' : isSearchActive ? 'search' : 'base';
+  const viewMode: SpatialViewMode = selectedCluster
+    ? 'focus'
+    : isDateFilterActive
+      ? 'filtered'
+      : isSearchActive
+        ? 'search'
+        : 'base';
 
   // ── fit / zoom ──────────────────────────────────────────────────────────
   const fitView = useCallback(() => {
@@ -243,14 +266,20 @@ export default function SpatialClusterCanvas({
 
   const metaMatchCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    if (!isSearchActive || !searchMatches) return map;
-    for (const m of metaClusters) {
-      let n = 0;
-      for (const c of m.clusters) n += searchMatches[c.id] || 0;
-      if (n > 0) map[m.id] = n;
+    if (viewMode === 'search' || viewMode === 'filtered') {
+      for (const m of metaClusters) {
+        let n = 0;
+        for (const c of m.clusters) {
+          // In filtered mode, use clusterVisibleNoteCounts; otherwise use searchMatches
+          n += (viewMode === 'filtered'
+            ? clusterVisibleNoteCounts?.[c.id]
+            : searchMatches?.[c.id]) || 0;
+        }
+        if (n > 0) map[m.id] = n;
+      }
     }
     return map;
-  }, [metaClusters, searchMatches, isSearchActive]);
+  }, [metaClusters, searchMatches, viewMode, clusterVisibleNoteCounts]);
 
   const totalMatches = useMemo(
     () => Object.values(metaMatchCounts).reduce((a, b) => a + b, 0),
@@ -283,6 +312,9 @@ export default function SpatialClusterCanvas({
       const sim = cosineSimilarity(selectedCluster.centroid, metaCentroidMap[m.id]);
       return sim >= DIM_SIM_THRESHOLD ? 0.85 : 0.45;
     }
+    // In filtered mode: no dimming (clusters not in visible set are skipped entirely)
+    if (viewMode === 'filtered') return 1;
+    // In search mode: dim non-matching metaclusters
     if (viewMode === 'search' && !metaMatchCounts[m.id]) return 0.35;
     return 1;
   };
@@ -336,6 +368,8 @@ export default function SpatialClusterCanvas({
         {metaClusters.map((m) => {
           const center = layout.metaCircleCenters[m.id];
           if (!center) return null;
+          // In filtered mode: skip metaclusters with no visible clusters
+          if (viewMode === 'filtered' && !metaMatchCounts[m.id]) return null;
           const isCenter = viewMode === 'focus' && m.id === activeMetaId;
           const isHovered = hoveredMetaId === m.id;
           const r = center.radius;
@@ -398,7 +432,7 @@ export default function SpatialClusterCanvas({
                   style={{ fontSize: 9, color: m.color.text, opacity: 0.65, fontFamily: MONO }}
                 >
                   {m.clusters.length} clusters · {m.totalChunks} chunks
-                  {viewMode === 'search' && metaMatchCounts[m.id]
+                  {(viewMode === 'search' || viewMode === 'filtered') && metaMatchCounts[m.id]
                     ? ` · ${metaMatchCounts[m.id]} matches`
                     : ''}
                 </div>
@@ -415,16 +449,20 @@ export default function SpatialClusterCanvas({
             const isSelected = c.id === selectedClusterId;
             const isHovered = hoveredClusterId === c.id;
             const inActiveMeta = c.metaClusterId === activeMetaId;
-            const matchCount = searchMatches?.[c.id] || 0;
-            const hasMatch = viewMode === 'search' && matchCount > 0;
-            const dimmedBySearch = viewMode === 'search' && matchCount === 0;
+            const matchCount = (viewMode === 'filtered'
+              ? (clusterVisibleNoteCounts?.[c.id] || 0)
+              : (searchMatches?.[c.id] || 0));
+            const hasMatch = (viewMode === 'search' || viewMode === 'filtered') && matchCount > 0;
+            // In filtered mode: skip clusters with no visible notes entirely
+            if (viewMode === 'filtered' && !hasMatch) return null;
+            // In search mode: skip clusters with no matching notes entirely (no opacity dimming)
+            if (viewMode === 'search' && !hasMatch) return null;
 
             let opacity = 1;
             if (viewMode === 'focus') {
               opacity = isSelected ? 1 : inActiveMeta ? 0.9 : 0.3;
-            } else if (dimmedBySearch) {
-              opacity = 0.18;
             }
+            // In search/filtered modes: no opacity dimming (clusters either render or skip)
             if (isHovered || isSelected) opacity = 1;
 
             const size = clusterDiscSize(m.clusters.length) * (isSelected ? 1.35 : 1);
@@ -579,6 +617,33 @@ export default function SpatialClusterCanvas({
         </button>
       </div>
 
+      {/* Search query indicator — shown when a search or filter is active */}
+      {((viewMode === 'search' || viewMode === 'filtered') && (searchQueryText || '')) && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 8,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'rgba(255, 255, 255, 0.94)',
+            border: '1px solid rgba(60, 70, 110, 0.18)',
+            borderRadius: 10,
+            padding: '5px 14px',
+            fontSize: 11,
+            fontFamily: MONO,
+            color: '#4a5270',
+            boxShadow: '0 2px 10px rgba(20, 24, 40, 0.06)',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+            zIndex: 15,
+          }}
+        >
+          <>
+            showing results for "{searchQueryText}"
+          </>
+        </div>
+      )}
+
 
       {/* hover card */}
       {hoveredCluster && (
@@ -676,7 +741,7 @@ export default function SpatialClusterCanvas({
                 {(hoveredMetaSimilarity * 100).toFixed(1)}% similar to selection
               </div>
             )}
-          {viewMode === 'search' && metaMatchCounts[hoveredMeta.id] ? (
+          {(viewMode === 'search' || viewMode === 'filtered') && metaMatchCounts[hoveredMeta.id] ? (
             <div style={{ color: '#b3691e', fontFamily: MONO }}>
               {metaMatchCounts[hoveredMeta.id]} matches
             </div>

@@ -38,7 +38,7 @@ export interface SpatialPoint {
   dot_color?: string;
 }
 
-export type SpatialViewMode = 'base' | 'focus' | 'search';
+export type SpatialViewMode = 'base' | 'focus' | 'search' | 'filtered';
 
 export interface XY {
   x: number;
