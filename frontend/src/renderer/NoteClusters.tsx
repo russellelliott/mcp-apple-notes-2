@@ -267,8 +267,7 @@ const SegmentedRail = ({
 export default function NoteClusters() {
   const [data, setData] = useState<NotePoint[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<SidebarMode>('global');
   const [historyDates, setHistoryDates] = useState<string[]>([]);
   const [selectedHistoryDateIndex, setSelectedHistoryDateIndex] = useState<number>(-1);
@@ -523,14 +522,14 @@ export default function NoteClusters() {
   );
 
   const spatialSearchMatches = useMemo<SearchMatchCounts | undefined>(() => {
-    if (!debouncedQuery || searchResults.length === 0) return undefined;
+    if (searchResults.length === 0) return undefined;
     const map: SearchMatchCounts = {};
     for (const r of searchResults) {
       const key = r.display_topic_id || r.cluster_id || '-1';
       map[key] = (map[key] || 0) + 1;
     }
     return map;
-  }, [debouncedQuery, searchResults]);
+  }, [searchResults]);
 
   useEffect(() => {
     let active = true;
@@ -575,14 +574,33 @@ export default function NoteClusters() {
     return rankMap;
   }, [historySidebarNotes]);
 
-  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setSearchQuery(val);
-    if (val === '') {
-      setDebouncedQuery('');
-      setSearchResults([]);
-    }
+  const onInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
   };
+
+  const runSearch = useCallback(() => {
+    const query = (searchInputRef.current?.value || "").trim();
+    if (query === '') {
+      setSearchResults([]);
+      return;
+    }
+
+    (async () => {
+      try {
+        const response = await axios.get(
+          `http://127.0.0.1:8000/search?q=${encodeURIComponent(query)}&limit=1000&max_distance=0.8`,
+        );
+        setSearchResults(response.data.results || []);
+      } catch (error) {
+        console.error('Error searching:', error);
+        setSearchResults([]);
+      }
+    })();
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    if (searchInputRef.current) searchInputRef.current.value = "";
+    setSearchResults([]);
+  }, []);
 
 const formatDateMMDDYYYY = (value?: string | number | null) => {
   if (!value) return "";
@@ -603,49 +621,6 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
 
   return `${mm}/${dd}/${yyyy}`;
 };
-
-  useEffect(() => {
-    if (searchQuery === '') return;
-
-    const handler = setTimeout(() => {
-      setDebouncedQuery(searchQuery);
-    }, 2000);
-
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [searchQuery]);
-
-  useEffect(() => {
-    let active = true;
-
-    const runSearch = async () => {
-      if (!debouncedQuery.trim()) {
-        if (active) setSearchResults([]);
-        return;
-      }
-
-      try {
-        const response = await axios.get(
-          `http://127.0.0.1:8000/search?q=${encodeURIComponent(debouncedQuery)}&limit=1000&max_distance=0.8`,
-        );
-        if (active) {
-          setSearchResults(response.data.results || []);
-        }
-      } catch (error) {
-        console.error('Error searching:', error);
-        if (active) {
-          setSearchResults([]);
-        }
-      }
-    };
-
-    runSearch();
-
-    return () => {
-      active = false;
-    };
-  }, [debouncedQuery]);
 
   // Manage cluster selection in search mode
   useEffect(() => {
@@ -1758,20 +1733,70 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
             {/* Search Bar and such */}
 
             <div style={{ marginBottom: '15px' }}>
-              <input
-                type="text"
-                placeholder="Search..."
-                value={searchQuery}
-                onChange={handleSearch}
-                style={{
-                  width: '100%',
-                  padding: '10px',
-                  fontSize: '14px',
-                  borderRadius: '4px',
-                  border: '1px solid #ccc',
-                  boxSizing: 'border-box',
-                }}
-              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  placeholder="Search..."
+                  ref={searchInputRef}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') runSearch();
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '10px',
+                    fontSize: '14px',
+                    borderRadius: '4px',
+                    border: '1px solid #ccc',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <button
+                  onClick={runSearch}
+                  title="Search"
+                  style={{
+                    padding: '10px 14px',
+                    fontSize: '16px',
+                    borderRadius: '4px',
+                    border: '1px solid #ccc',
+                    backgroundColor: '#3b82f6',
+                    color: '#ffffff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minWidth: '44px',
+                  }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                </button>
+                  {searchResults.length > 0 && (
+                  <button
+                    onClick={clearSearch}
+                    title="Clear search"
+                    style={{
+                      padding: '10px 14px',
+                      fontSize: '16px',
+                      borderRadius: '4px',
+                      border: '1px solid #ccc',
+                      backgroundColor: '#f3f4f6',
+                      color: '#6b7280',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minWidth: '44px',
+                    }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                )}
+              </div>
               {selectedClusterSummaries.length > 0 && (
                 <div
                   style={{
@@ -1890,7 +1915,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
             </div>
 
             <div ref={notesListRef} style={{ flex: 1, overflowY: 'auto', display: 'block' }}>
-              {searchResults.length === 0 && searchQuery && (
+              {(searchResults.length === 0 && (searchInputRef.current?.value?.trim() ?? "")) && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>No results found.</div>
               )}
               {dateFrom && dateTo && selectedClusters.size > 0 && allFilteredNotes !== null && displayedSidebarNotes.length === 0 && (
@@ -2245,7 +2270,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                    setSelectedClusters(clusterId ? new Set([clusterId]) : new Set());
                   }}
                  searchMatches={spatialSearchMatches}
-                 isSearchActive={!!debouncedQuery && searchResults.length > 0 && selectedClusters.size === 0}
+                 isSearchActive={!!(searchInputRef.current?.value?.trim()) && searchResults.length > 0 && selectedClusters.size === 0}
                 />
               </div>
           </div>
