@@ -5,7 +5,7 @@ import SpatialClusterCanvas from './spatial/SpatialClusterCanvas';
 import { buildSpatialMetaClusters } from './spatial/layout';
 import type { ApiMetaCluster, SearchMatchCounts, SpatialMetaCluster } from './spatial/types';
 
-interface NotePoint {
+export interface NotePoint {
   unique_key: string;
   title: string;
   chunk_index: number;
@@ -2418,13 +2418,14 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                minWidth: 0,
               }}>
                 <SpatialClusterCanvas
+                 data={data}
                  metaClusters={spatialMetaClusters}
                  selectedClusterId={selectedClusters.size > 0 ? Array.from(selectedClusters)[0] : null}
                  onSelectCluster={(clusterId) => {
                    setSelectedClusters(clusterId ? new Set([clusterId]) : new Set());
                   }}
                  searchMatches={spatialSearchMatches}
-                 isSearchActive={!!(searchInputRef.current?.value?.trim()) && searchResults.length > 0 && selectedClusters.size === 0}
+                 isSearchActive={(!!(searchInputRef.current?.value?.trim()) || isDateFilterActive) && searchResults.length > 0 && selectedClusters.size === 0}
                   isDateFilterActive={isDateFilterActive}
                   clusterVisibleNoteCounts={clusterVisibleNoteCounts}
                   visibleNoteKeys={visibleNoteKeys}

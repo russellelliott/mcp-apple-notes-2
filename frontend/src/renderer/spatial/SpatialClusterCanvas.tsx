@@ -21,6 +21,7 @@ import {
   useState,
 } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import type { NotePoint } from '../NoteClusters';
 import {
   SearchMatchCounts,
   SpatialCluster,
@@ -61,6 +62,8 @@ interface SpatialClusterCanvasProps {
   visibleNoteKeys?: Set<string>;
   /** The label of the last active search query (for displaying "showing results for" text) */
   searchQueryText?: string | null;
+  /** Raw points data used to build cluster -> uniqueKeys mapping (needed for combined search+date filter mode) */
+  data?: NotePoint[];
 }
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -82,6 +85,7 @@ export default function SpatialClusterCanvas({
   clusterVisibleNoteCounts,
   visibleNoteKeys,
   searchQueryText,
+  data,
 }: SpatialClusterCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -115,6 +119,18 @@ export default function SpatialClusterCanvas({
   // ── derived data ────────────────────────────────────────────────────────
   const allClusters = useMemo(() => metaClusters.flatMap((m) => m.clusters), [metaClusters]);
 
+  // Build clusterId -> uniqueKeys mapping from raw data (for searchFiltered mode)
+  const clusterUniqueKeysMap = useMemo(() => {
+    if (!data) return {};
+    const map: Record<string, Set<string>> = {};
+    for (const point of data) {
+      const cid = point.cluster_id || point.display_topic_id || '-1';
+      if (!map[cid]) map[cid] = new Set();
+      map[cid].add(point.unique_key);
+    }
+    return map;
+  }, [data]);
+
   const selectedCluster = useMemo<SpatialCluster | null>(
     () => (selectedClusterId ? allClusters.find((c) => c.id === selectedClusterId) ?? null : null),
     [allClusters, selectedClusterId],
@@ -130,11 +146,13 @@ export default function SpatialClusterCanvas({
 
   const viewMode: SpatialViewMode = selectedCluster
     ? 'focus'
-    : isDateFilterActive
-      ? 'filtered'
-      : isSearchActive
-        ? 'search'
-        : 'base';
+    : isDateFilterActive && isSearchActive
+      ? 'searchFiltered'
+      : isDateFilterActive
+        ? 'filtered'
+        : isSearchActive
+          ? 'search'
+          : 'base';
 
   // ── fit / zoom ──────────────────────────────────────────────────────────
   const fitView = useCallback(() => {
@@ -266,20 +284,37 @@ export default function SpatialClusterCanvas({
 
   const metaMatchCounts = useMemo(() => {
     const map: Record<string, number> = {};
-    if (viewMode === 'search' || viewMode === 'filtered') {
-      for (const m of metaClusters) {
-        let n = 0;
-        for (const c of m.clusters) {
-          // In filtered mode, use clusterVisibleNoteCounts; otherwise use searchMatches
-          n += (viewMode === 'filtered'
-            ? clusterVisibleNoteCounts?.[c.id]
-            : searchMatches?.[c.id]) || 0;
+    if (viewMode === 'search' || viewMode === 'filtered' || viewMode === 'searchFiltered') {
+      if (viewMode === 'searchFiltered' && visibleNoteKeys) {
+        // Both filters active: count visible unique_keys per metacluster
+        for (const m of metaClusters) {
+          let count = 0;
+          for (const c of m.clusters) {
+            const clusterUniqueKeys = clusterUniqueKeysMap[c.id] || new Set<string>();
+            for (const uk of clusterUniqueKeys) {
+              if (visibleNoteKeys.has(uk)) {
+                count++;
+              }
+            }
+          }
+          if (count > 0) map[m.id] = count;
         }
-        if (n > 0) map[m.id] = n;
+      } else {
+        // search or filtered mode: existing logic
+        for (const m of metaClusters) {
+          let n = 0;
+          for (const c of m.clusters) {
+            // In filtered mode, use clusterVisibleNoteCounts; otherwise use searchMatches
+            n += (viewMode === 'filtered'
+              ? clusterVisibleNoteCounts?.[c.id]
+              : searchMatches?.[c.id]) || 0;
+          }
+          if (n > 0) map[m.id] = n;
+        }
       }
     }
     return map;
-  }, [metaClusters, searchMatches, viewMode, clusterVisibleNoteCounts]);
+  }, [metaClusters, searchMatches, viewMode, clusterVisibleNoteCounts, visibleNoteKeys]);
 
   const totalMatches = useMemo(
     () => Object.values(metaMatchCounts).reduce((a, b) => a + b, 0),
@@ -370,6 +405,8 @@ export default function SpatialClusterCanvas({
           if (viewMode === 'filtered' && !metaMatchCounts[m.id]) return null;
           // In search mode: skip metaclusters with no matching clusters (don't dim — hide entirely)
           if (viewMode === 'search' && !metaMatchCounts[m.id]) return null;
+          // In searchFiltered mode: skip metaclusters with no visible notes (intersection)
+          if (viewMode === 'searchFiltered' && !metaMatchCounts[m.id]) return null;
           const isCenter = viewMode === 'focus' && m.id === activeMetaId;
           const isHovered = hoveredMetaId === m.id;
           const r = center.radius;
@@ -451,13 +488,17 @@ export default function SpatialClusterCanvas({
             const inActiveMeta = c.metaClusterId === activeMetaId;
             const matchCount = (viewMode === 'filtered'
               ? (clusterVisibleNoteCounts?.[c.id] || 0)
-              : (searchMatches?.[c.id] || 0));
-            const hasMatch = (viewMode === 'search' || viewMode === 'filtered') && matchCount > 0;
+              : (viewMode === 'searchFiltered' && visibleNoteKeys && clusterUniqueKeysMap[c.id]
+                ? [...clusterUniqueKeysMap[c.id] as Set<string>].filter(uk => visibleNoteKeys.has(uk)).length
+                : (searchMatches?.[c.id] || 0)));
+            const hasMatch = (viewMode === 'search' || viewMode === 'filtered' || viewMode === 'searchFiltered') && matchCount > 0;
             // In filtered mode: skip clusters with no visible notes, but only when clusterVisibleNoteCounts is resolved (not loading).
             // When clusterVisibleNoteCounts is undefined (async data still loading), render all clusters to avoid empty canvas.
             if (viewMode === 'filtered' && clusterVisibleNoteCounts !== undefined && !hasMatch) return null;
             // In search mode: skip clusters with no matching notes entirely (no opacity dimming)
             if (viewMode === 'search' && !hasMatch) return null;
+            // In searchFiltered mode: skip clusters with no visible notes (intersection of search + date)
+            if (viewMode === 'searchFiltered' && !hasMatch) return null;
 
             let opacity = 1;
             if (viewMode === 'focus') {
@@ -619,7 +660,7 @@ export default function SpatialClusterCanvas({
       </div>
 
       {/* Search query indicator — shown when a search or filter is active */}
-      {((viewMode === 'search' || viewMode === 'filtered') && (searchQueryText || '')) && (
+      {((viewMode === 'search' || viewMode === 'filtered' || viewMode === 'searchFiltered') && (searchQueryText || '')) && (
         <div
           style={{
             position: 'absolute',
@@ -640,7 +681,9 @@ export default function SpatialClusterCanvas({
           }}
         >
           <>
-            showing results for "{searchQueryText}"
+            {viewMode === 'searchFiltered'
+              ? `search results within date range: "${searchQueryText}"`
+              : `showing results for "${searchQueryText}"`}
           </>
         </div>
       )}
