@@ -29,6 +29,8 @@ interface NotePoint {
 interface SearchResult {
   unique_key: string;
   title: string;
+  creation_date?: string;
+  modification_date?: string;
   chunk_index: number;
   total_chunks?: number;
   distance: number;
@@ -1266,6 +1268,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
     }
 
     // Both filters: intersection of search results AND date-filtered notes
+    // Matching: note_key from backend = title|||creation_date|||modification_date
     const dateNoteKeys = new Set<string>();
     if (allFilteredNotes) {
       const clusters = Object.values(allFilteredNotes);
@@ -1277,7 +1280,10 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
     }
     const keys = new Set<string>();
     for (const r of searchResults) {
-      if (dateNoteKeys.has(r.unique_key)) {
+      // Build the backend note_key from the search result's properties
+      // backend: note_key = title|||creation_date|||modification_date
+      const searchResultNoteKey = `${r.title}|||${r.creation_date}|||${r.modification_date}`;
+      if (dateNoteKeys.has(searchResultNoteKey)) {
         keys.add(r.unique_key);
       }
     }
@@ -1708,6 +1714,54 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
     return sorted;
   }, [notesSortDirection, notesSortMetric, sidebarNotes]);
 
+  // ── Sidebar: combined search + date filtering helpers ──
+  // When both search and date filters are active, filter the sidebar lists
+  // to show only items matching BOTH criteria (intersection).
+  const filteredSearchResults = useMemo(() => {
+    if (searchResults.length === 0 || !isDateFilterActive || !allFilteredNotes) {
+      return displayedSearchResults;
+    }
+    // Build set of date-filtered note keys
+    const dateNoteKeys = new Set<string>();
+    const clusters = Object.values(allFilteredNotes);
+    for (const noteList of clusters) {
+      for (const note of noteList) {
+        dateNoteKeys.add(note.note_key);
+      }
+    }
+    // Filter search results: construct backend note_key from properties
+    // and match against date-filtered note keys (exact match)
+    return displayedSearchResults.filter((r) => {
+      const matchingNoteKey = `${r.title}|||${r.creation_date}|||${r.modification_date}`;
+      return dateNoteKeys.has(matchingNoteKey);
+    });
+  }, [displayedSearchResults, searchResults, allFilteredNotes, isDateFilterActive]);
+
+  const filteredSidebarNotes = useMemo(() => {
+    if (searchResults.length === 0 || !isDateFilterActive || !allFilteredNotes) {
+      return displayedSidebarNotes;
+    }
+    // Build set of date-filtered note keys
+    const dateNoteKeys = new Set<string>();
+    const clusters = Object.values(allFilteredNotes);
+    for (const noteList of clusters) {
+      for (const note of noteList) {
+        dateNoteKeys.add(note.note_key);
+      }
+    }
+    // Build set of search note keys using backend-style note_key format
+    // (title|||creation_date|||modification_date) instead of extracting from unique_key
+    const searchNoteKeys = new Set<string>();
+    for (const r of searchResults) {
+      const searchNoteKey = `${r.title}|||${r.creation_date}|||${r.modification_date}`;
+      searchNoteKeys.add(searchNoteKey);
+    }
+    // Keep only sidebar notes whose note_key matches both date filter AND search
+    return displayedSidebarNotes.filter((n) =>
+      dateNoteKeys.has(n.note_key) && searchNoteKeys.has(n.note_key),
+    );
+  }, [displayedSidebarNotes, searchResults, allFilteredNotes, isDateFilterActive]);
+
   // Resolve authoritative cluster color from the API for header accent
   const modalClusterKey = selectedNode?.display_topic_id || selectedNode?.cluster_id || '';
   const modalApiColor = modalClusterKey
@@ -2018,12 +2072,12 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
               {(searchResults.length === 0 && (searchInputRef.current?.value?.trim() ?? "") && !isSearching) && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>No results found.</div>
               )}
-              {dateFrom && dateTo && selectedClusters.size > 0 && allFilteredNotes !== null && displayedSidebarNotes.length === 0 && (
+              {dateFrom && dateTo && selectedClusters.size > 0 && allFilteredNotes !== null && (filteredSearchResults.length === 0 && filteredSidebarNotes.length === 0) && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>
                   No notes were interacted with in this date range for the selected cluster.
                 </div>
               )}
-              {displayedSearchResults.map((result) => {
+              {filteredSearchResults.map((result) => {
                 const resultClusterKey = result.display_topic_id || result.cluster_id || '-1';
                 const preview = (result.preview || '').trim();
                 const isHovered = hoveredId === result.unique_key;
@@ -2132,7 +2186,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   </div>
                 );
               })}
-              {displayedSidebarNotes.map((note) => (
+              {filteredSidebarNotes.map((note) => (
                 <div
                   key={note.note_key}
                   ref={(el) => {

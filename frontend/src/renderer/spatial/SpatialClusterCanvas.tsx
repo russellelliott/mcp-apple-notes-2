@@ -312,10 +312,8 @@ export default function SpatialClusterCanvas({
       const sim = cosineSimilarity(selectedCluster.centroid, metaCentroidMap[m.id]);
       return sim >= DIM_SIM_THRESHOLD ? 0.85 : 0.45;
     }
-    // In filtered mode: no dimming (clusters not in visible set are skipped entirely)
+    // In filtered/search modes: no dimming (non-matching clusters/metaclusters are skipped entirely)
     if (viewMode === 'filtered') return 1;
-    // In search mode: dim non-matching metaclusters
-    if (viewMode === 'search' && !metaMatchCounts[m.id]) return 0.35;
     return 1;
   };
 
@@ -370,6 +368,8 @@ export default function SpatialClusterCanvas({
           if (!center) return null;
           // In filtered mode: skip metaclusters with no visible clusters
           if (viewMode === 'filtered' && !metaMatchCounts[m.id]) return null;
+          // In search mode: skip metaclusters with no matching clusters (don't dim — hide entirely)
+          if (viewMode === 'search' && !metaMatchCounts[m.id]) return null;
           const isCenter = viewMode === 'focus' && m.id === activeMetaId;
           const isHovered = hoveredMetaId === m.id;
           const r = center.radius;
@@ -453,8 +453,9 @@ export default function SpatialClusterCanvas({
               ? (clusterVisibleNoteCounts?.[c.id] || 0)
               : (searchMatches?.[c.id] || 0));
             const hasMatch = (viewMode === 'search' || viewMode === 'filtered') && matchCount > 0;
-            // In filtered mode: skip clusters with no visible notes entirely
-            if (viewMode === 'filtered' && !hasMatch) return null;
+            // In filtered mode: skip clusters with no visible notes, but only when clusterVisibleNoteCounts is resolved (not loading).
+            // When clusterVisibleNoteCounts is undefined (async data still loading), render all clusters to avoid empty canvas.
+            if (viewMode === 'filtered' && clusterVisibleNoteCounts !== undefined && !hasMatch) return null;
             // In search mode: skip clusters with no matching notes entirely (no opacity dimming)
             if (viewMode === 'search' && !hasMatch) return null;
 
