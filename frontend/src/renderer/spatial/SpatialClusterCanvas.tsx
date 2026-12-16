@@ -82,6 +82,19 @@ export default function SpatialClusterCanvas({
   const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
   const [hoveredMetaId, setHoveredMetaId] = useState<string | null>(null);
 
+  // Track cursor position relative to the container for hover card positioning
+  const [cursorPos, setCursorPos] = useState<XY>({ x: 0, y: 0 });
+
+  const handleContainerMouseMove = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setCursorPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    },
+    [],
+  );
+
   // ── derived data ────────────────────────────────────────────────────────
   const allClusters = useMemo(() => metaClusters.flatMap((m) => m.clusters), [metaClusters]);
 
@@ -297,6 +310,7 @@ export default function SpatialClusterCanvas({
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
       onMouseDown={handleMouseDown}
+      onMouseMove={handleContainerMouseMove}
     >
       <div
         style={{
@@ -568,7 +582,13 @@ export default function SpatialClusterCanvas({
 
       {/* hover card */}
       {hoveredCluster && (
-        <div style={styles.hoverCard}>
+        <div
+          style={{
+            ...styles.hoverCard,
+            left: cursorPos.x + 16,
+            top: cursorPos.y - 12,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span
               style={{
@@ -612,7 +632,13 @@ export default function SpatialClusterCanvas({
 
       {/* metacluster hover card */}
       {hoveredMeta && (
-        <div style={styles.hoverCard}>
+        <div
+          style={{
+            ...styles.hoverCard,
+            left: cursorPos.x + 16,
+            top: cursorPos.y - 12,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span
               style={{
@@ -682,8 +708,6 @@ const styles: Record<string, CSSProperties> = {
   },
   hoverCard: {
     position: 'absolute',
-    top: 86,
-    left: 12,
     zIndex: 60,
     background: 'rgba(255, 255, 255, 0.96)',
     border: '1px solid rgba(60, 70, 110, 0.18)',
