@@ -292,6 +292,7 @@ export default function NoteClusters() {
   const [pendingScrollNoteTitle, setPendingScrollNoteTitle] = useState<string | null>(null);
   const [pendingScrollTargetCluster, setPendingScrollTargetCluster] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isSearching, setIsSearching] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [highlightedNodeId, setHighlightedNodeId] = useState<string | null>(null);
   const [hoverSource, setHoverSource] = useState<'canvas' | 'list' | null>(null);
@@ -583,7 +584,7 @@ export default function NoteClusters() {
       setSearchResults([]);
       return;
     }
-
+    setIsSearching(true);
     (async () => {
       try {
         const response = await axios.get(
@@ -593,13 +594,15 @@ export default function NoteClusters() {
       } catch (error) {
         console.error('Error searching:', error);
         setSearchResults([]);
+      } finally {
+        setIsSearching(false);
       }
     })();
   }, []);
-
   const clearSearch = useCallback(() => {
     if (searchInputRef.current) searchInputRef.current.value = "";
     setSearchResults([]);
+    setIsSearching(false);
   }, []);
 
 const formatDateMMDDYYYY = (value?: string | number | null) => {
@@ -1734,6 +1737,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
 
             <div style={{ marginBottom: '15px' }}>
               <div style={{ display: 'flex', gap: '8px' }}>
+                  <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
                 <input
                   type="text"
                   placeholder="Search..."
@@ -1752,6 +1756,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                 />
                 <button
                   onClick={runSearch}
+                  disabled={isSearching}
                   title="Search"
                   style={{
                     padding: '10px 14px',
@@ -1767,10 +1772,17 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                     minWidth: '44px',
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
+                  {isSearching ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="12" cy="12" r="10" stroke="transparent" strokeWidth="4" />
+                      <path d="M4 12a8 8 0 0 1 8-8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="32" strokeDashoffset="0" style={{animation: "spin 1s linear infinite"}} />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  )}
                 </button>
                   {searchResults.length > 0 && (
                   <button
@@ -1915,7 +1927,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
             </div>
 
             <div ref={notesListRef} style={{ flex: 1, overflowY: 'auto', display: 'block' }}>
-              {(searchResults.length === 0 && (searchInputRef.current?.value?.trim() ?? "")) && (
+              {(searchResults.length === 0 && (searchInputRef.current?.value?.trim() ?? "") && !isSearching) && (
                 <div style={{ color: '#666', fontStyle: 'italic', padding: '10px' }}>No results found.</div>
               )}
               {dateFrom && dateTo && selectedClusters.size > 0 && allFilteredNotes !== null && displayedSidebarNotes.length === 0 && (
