@@ -591,10 +591,10 @@ export default function NoteClusters() {
           `http://127.0.0.1:8000/search?q=${encodeURIComponent(query)}&limit=1000&max_distance=0.8`,
         );
         setSearchResults(response.data.results || []);
+        setIsSearching(false);
       } catch (error) {
         console.error('Error searching:', error);
         setSearchResults([]);
-      } finally {
         setIsSearching(false);
       }
     })();
@@ -1775,7 +1775,7 @@ const formatDateMMDDYYYY = (value?: string | number | null) => {
                   {isSearching ? (
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <circle cx="12" cy="12" r="10" stroke="transparent" strokeWidth="4" />
-                      <path d="M4 12a8 8 0 0 1 8-8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="32" strokeDashoffset="0" style={{animation: "spin 1s linear infinite"}} />
+                      <path d="M12 2a10 10 0 1 1 -10 10" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray="63" strokeDashoffset="30" style={{animation: "spin 1s linear infinite", transformOrigin: "12px 12px"}} />
                     </svg>
                   ) : (
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
