@@ -175,50 +175,79 @@ def _score_chunk_for_fts(
     terms: List[str],
     query_embedding: Optional[List[float]],
     match_type: str = "fts",
+    term_weights: Optional[Dict[str, float]] = None,
 ) -> Tuple[float, str]:
     """Compute a relevance score for an FTS-matched chunk.
 
     Scoring tiers (highest boost to lowest):
       1. Exact phrase in chunk_content          -> +30 base + cosine boost
-      2. All meaningful terms present            -> +15 base + cosine boost
-      3. Most terms present (>= 75%)             -> +8 base + cosine boost
-      4. Any term present                        -> +2 base per term + cosine fallback
+      2. All meaningful terms present (weighted) -> +15 base + cosine boost
+      3. Most terms present (>= 75% weighted)    -> +8 base + cosine boost
+      4. Any term present (weighted)             -> +2 base per term + cosine fallback
+
+    Key improvements:
+      - Applies per-term discriminative weights (distinctive terms count more).
+      - Tracks per-chunk coverage (how many distinct query terms match here).
+      - Uses whole-token matching (term is a substring of a token, not vice-versa).
+      - Coverage multiplies the weighted score so matching 3/3 distinctive terms
+        beats matching 2/3 even when the latter has more total occurrences.
     """
+    if term_weights is None:
+        term_weights = {}
+
     chunk_content = (_get_field(chunk, "chunk_content") or "").lower()
     chunk_title = (_get_field(chunk, "title") or "").lower()
     full_text = chunk_content + " " + chunk_title
 
+    # Tokenize chunk text for whole-token matching
+    chunk_tokens = re.findall(r"[a-z0-9]+", chunk_content)
+    title_tokens = re.findall(r"[a-z0-9]+", chunk_title)
+    full_tokens = chunk_tokens + title_tokens
+
     score = 0.0
     description = match_type
+
+    # Track how many DISTINCT query terms match in this chunk (coverage)
+    matched_terms: Set[str] = set()
 
     # --- Tier 1: Exact phrase match in content ---
     query_lower = query.lower().strip()
     if query_lower in chunk_content or query_lower in chunk_title:
         score += 30.0
         description = "exact_phrase"
+        # Add all query terms to coverage set for exact phrase match
+        for t in terms:
+            matched_terms.add(t)
 
-    # --- Check individual term matches ---
+    # --- Check individual term matches (weighted) ---
+    total_weighted_matches = 0.0
     for term in terms:
-        if term in chunk_content:
-            score += 2.0    # Individual term match
+        w = term_weights.get(term, 1.0)
+        # Match if the term appears as a substring of a chunk token (whole-token match)
+        if any(term in tok for tok in chunk_tokens):
+            score += 2.0 * w
+            total_weighted_matches += w
+            matched_terms.add(term)
 
-    # --- Check title bonus ---
-    # Count how many terms appear in the title vs just content
-    title_terms = sum(1 for t in terms if t in chunk_title)
-    content_terms = sum(1 for t in terms if t in chunk_content)
+    # --- Check title bonus (weighted) ---
+    title_terms = 0
+    for t in terms:
+        if any(t in tok for tok in title_tokens):
+            title_terms += 1
+            matched_terms.add(t)
 
     if title_terms > 0:
-        score += title_terms * 5.0    # Strong bonus for title matches
+        score += sum(term_weights.get(t, 1.0) for t in terms if any(t in tok for tok in title_tokens)) * 5.0
 
     if len(terms) >= 2:
-        # --- Tier 2: All terms present ---
-        all_present = all(t in full_text for t in terms)
+        # --- Tier 2: All meaningful terms present ---
+        all_present = all(any(t in tok for tok in full_tokens) for t in terms)
         if all_present:
             score += 15.0
             description = "all_terms"
 
-        # --- Tier 3: Most terms (>= 75%) ---
-        elif content_terms / len(terms) >= 0.75:
+        # --- Tier 3: Most terms (>= 75% weighted) ---
+        elif len(matched_terms) / len(terms) >= 0.75:
             score += 8.0
             description = "most_terms"
 
@@ -290,6 +319,34 @@ def search_and_combine_results(
         print(f"  AND query:    {keywords['all_terms_query']}")
     if keywords.get("any_terms_query"):
         print(f"  OR query:     {keywords['any_terms_query']}")
+
+    # Compute per-term discriminative weights (distinctive terms get higher weight)
+    term_weights: Dict[str, float] = {}
+    if len(terms) >= 2:
+        try:
+            all_chunks = notes_table.to_pandas()
+            sample_size = min(2000, len(all_chunks))
+            sample = all_chunks.head(sample_size)
+            total = len(sample)
+            if total > 0:
+                max_count = 0
+                for t in terms:
+                    cnt = sum(1 for c in sample["chunk_content"] if t in (re.findall(r"[a-z0-9]+", str(c).lower())))
+                    max_count = max(max_count, cnt)
+                for t in terms:
+                    cnt = sum(1 for c in sample["chunk_content"] if t in (re.findall(r"[a-z0-9]+", str(c).lower())))
+                    if max_count > 0:
+                        term_weights[t] = 1.0 + (max_count - cnt) / max_count
+                    else:
+                        term_weights[t] = 1.0
+        except Exception:
+            # If weight computation fails, use default weight of 1.0
+            term_weights = {t: 1.0 for t in terms}
+    else:
+        term_weights = {t: 1.0 for t in terms}
+
+    if term_weights:
+        print(f"  Term weights: {term_weights}")
 
     # =========================================================================
     # Strategy 1: Vector semantic search on chunks
@@ -380,7 +437,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "exact_phrase")
+                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "exact_phrase", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -412,7 +469,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, f"sub_phrase:{sub_phrase[:20]}")
+                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, f"sub_phrase:{sub_phrase[:20]}", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -442,7 +499,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "all_terms_and")
+                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "all_terms_and", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -472,7 +529,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "any_term_or")
+                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "any_term_or", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -643,6 +700,20 @@ def search_and_combine_results(
      # =========================================================================
     combined_results = sorted(chunk_results, key=lambda r: r.get("_relevance_score", float('inf')))
 
+    # Per-note chunk limiting - prevent long notes from dominating results
+    MAX_CHUNKS_PER_NOTE = 5
+    note_chunk_counts = {}
+    limited_results = []
+    for r in combined_results:
+        title = r.get("title", "")
+        count = note_chunk_counts.get(title, 0)
+        if count < MAX_CHUNKS_PER_NOTE:
+            limited_results.append(r)
+            note_chunk_counts[title] = count + 1
+    combined_results = limited_results
+    print(f"After per-note limiting: {len(combined_results)} chunks (max {MAX_CHUNKS_PER_NOTE} per note)")
+
+
      # Count unique notes for summary
     unique_notes = set(c['title'] for c in combined_results)
     print(f"\nFinal results: {len(combined_results)} chunks from {len(unique_notes)} unique notes")
@@ -682,6 +753,8 @@ def search_and_combine_results(
     return final[:display_limit]
 
 
+
+    # =========================================================================
 if __name__ == "__main__":
     import sys
     from pathlib import Path

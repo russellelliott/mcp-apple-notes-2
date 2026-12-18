@@ -1907,6 +1907,44 @@ export const searchAndCombineResults = async (
   try {
     const ftsResults = await notesTable.search(query, "fts", "chunk_content").toArray();
 
+    // Extract meaningful query terms and compute per-term weights
+    const cleanQueryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    const cleanTerms = cleanQueryWords.filter(t => !stopWordSet.has(t) && t.length > 1);
+    
+    // Compute per-term discriminative weights (distinctive terms get higher weight)
+    let termWeights: Record<string, number> = {};
+    if (cleanTerms.length >= 2) {
+      try {
+        const allChunks = await notesTable.select(["chunk_content"]).toArray();
+        const sampleSize = Math.min(2000, allChunks.length);
+        const sample = allChunks.slice(0, sampleSize);
+        let maxCount = 0;
+        for (const t of cleanTerms) {
+          let cnt = 0;
+          for (const c of sample) {
+            const cc = (c as any).chunk_content || '';
+            const tokens = cc.toLowerCase().match(/[a-z0-9]+/g) || [];
+            if (tokens.some(tok => tok.includes(t))) cnt++;
+          }
+          maxCount = Math.max(maxCount, cnt);
+        }
+        for (const t of cleanTerms) {
+          let cnt = 0;
+          for (const c of sample) {
+            const cc = (c as any).chunk_content || '';
+            const tokens = cc.toLowerCase().match(/[a-z0-9]+/g) || [];
+            if (tokens.some(tok => tok.includes(t))) cnt++;
+          }
+          termWeights[t] = maxCount > 0 ? 1.0 + (maxCount - cnt) / maxCount : 1.0;
+        }
+        if (Object.keys(termWeights).length > 0) {
+          console.log(`  Term weights: ${JSON.stringify(termWeights)}`);
+        }
+      } catch {
+        termWeights = {};
+      }
+    }
+    
     // Compute query embedding once for all FTS results
     let queryEmbedding: number[] | null = null;
     try {
@@ -1930,20 +1968,67 @@ export const searchAndCombineResults = async (
 
     ftsResults.forEach(chunk => {
       if (!noteResults.has(chunk.title)) {
-        let score = 70; // fallback
-        if (queryEmbedding && Array.isArray(chunk.vector) && chunk.vector.length === queryEmbedding.length) {
-          score = Math.max(0, cosineSimilarity(queryEmbedding, chunk.vector)) * 100;
+        // Get chunk text and tokenize for whole-token matching
+        const chunkContent = (chunk as any).chunk_content || '';
+        const chunkTitle = (chunk as any).title || '';
+        const contentTokens = chunkContent.toLowerCase().match(/[a-z0-9]+/g) || [];
+        const titleTokens = chunkTitle.toLowerCase().match(/[a-z0-9]+/g) || [];
+        const allTokens = [...contentTokens, ...titleTokens];
+        
+        // Count distinct query terms matching in this chunk (coverage)
+        const matchedTerms = new Set<string>();
+        let weightedMatches = 0;
+        let totalWeight = 0;
+        
+        for (const t of cleanTerms) {
+          const w = termWeights[t] || 1.0;
+          totalWeight += w;
+          if (contentTokens.some(tok => tok.includes(t))) {
+            matchedTerms.add(t);
+            weightedMatches += 2.0 * w;
+          }
+          if (titleTokens.some(tok => tok.includes(t))) {
+            matchedTerms.add(t);
+            weightedMatches += 5.0 * w;
+          }
         }
+        
+        // Coverage: how many distinct terms match
+        const coverage = matchedTerms.size / Math.max(cleanTerms.length, 1);
+        
+        // FTS score: coverage * weighted match ratio
+        let score = 70; // fallback
+        if (cleanTerms.length > 0) {
+          const baseFtsScore = (coverage * (weightedMatches / Math.max(totalWeight, 1))) * 100;
+          score = Math.max(70, baseFtsScore);
+        }
+        
+        // Add cosine similarity boost from embedding
+        if (queryEmbedding && Array.isArray(chunk.vector) && chunk.vector.length === queryEmbedding.length) {
+          const cosine = Math.max(0, cosineSimilarity(queryEmbedding, chunk.vector)) * 50;
+          score += cosine;
+        }
+        
+        // Determine source label based on coverage
+        let sourceLabel = 'fts';
+        if (matchedTerms.size >= cleanTerms.length) {
+          sourceLabel = 'all_terms_and';
+        } else if (matchedTerms.size > 0) {
+          sourceLabel = `fts_${matchedTerms.size}of${cleanTerms.length}`;
+        }
+        
         noteResults.set(chunk.title, {
           title: chunk.title,
           content: chunk.content,
           creation_date: chunk.creation_date,
           modification_date: chunk.modification_date,
           _relevance_score: score,
-          _source: 'fts',
+          _source: sourceLabel,
           _best_chunk_index: chunk.chunk_index,
           _total_chunks: chunk.total_chunks,
-          _matching_chunk_content: chunk.chunk_content
+          _matching_chunk_content: chunk.chunk_content,
+          _matched_terms: Array.from(matchedTerms),
+          _coverage: coverage
         });
       }
     });
@@ -2053,6 +2138,22 @@ export const searchAndCombineResults = async (
     ]);
    const cleanQueryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 1);
    const cleanTerms = cleanQueryWords.filter(t => !stopWordSet.has(t) && t.length > 1);
+
+   // Coverage-based adjustment: higher query-term coverage = higher score
+   if (cleanTerms.length >= 2) {
+      for (const r of combinedResults) {
+         const coverage = (r as any)._coverage ?? 0;
+         if (coverage > 0) {
+            (r as any)._coverage_bonus = coverage * 10; // Scale: 0-10 bonus
+            (r as any)._relevance_score += (r as any)._coverage_bonus;
+         }
+         if (!(r as any)._matched_terms) {
+            (r as any)._matched_terms = [];
+            (r as any)._coverage = 0;
+         }
+      }
+   }
+
 
    if (cleanTerms.length >= 2) {
       console.log(`\n4️⃣ Applying proximity boost for ${cleanTerms.length}-term query...`);
