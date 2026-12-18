@@ -261,7 +261,7 @@ def _score_chunk_for_fts(
         except Exception:
             pass
 
-    return round(score, 2), description
+    return round(score, 2), description, len(matched_terms)
 
 
 def search_and_combine_results(
@@ -331,10 +331,10 @@ def search_and_combine_results(
             if total > 0:
                 max_count = 0
                 for t in terms:
-                    cnt = sum(1 for c in sample["chunk_content"] if t in (re.findall(r"[a-z0-9]+", str(c).lower())))
+                    cnt = sum(1 for c in sample["chunk_content"] if any(t in tok for tok in re.findall(r"[a-z0-9]+", str(c).lower())))
                     max_count = max(max_count, cnt)
                 for t in terms:
-                    cnt = sum(1 for c in sample["chunk_content"] if t in (re.findall(r"[a-z0-9]+", str(c).lower())))
+                    cnt = sum(1 for c in sample["chunk_content"] if any(t in tok for tok in re.findall(r"[a-z0-9]+", str(c).lower())))
                     if max_count > 0:
                         term_weights[t] = 1.0 + (max_count - cnt) / max_count
                     else:
@@ -437,7 +437,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "exact_phrase", term_weights)
+                    score, desc, coverage = _score_chunk_for_fts(chunk, query, terms, query_embedding, "exact_phrase", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -469,7 +469,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, f"sub_phrase:{sub_phrase[:20]}", term_weights)
+                    score, desc, coverage = _score_chunk_for_fts(chunk, query, terms, query_embedding, f"sub_phrase:{sub_phrase[:20]}", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -499,7 +499,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "all_terms_and", term_weights)
+                    score, desc, coverage = _score_chunk_for_fts(chunk, query, terms, query_embedding, "all_terms_and", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -529,7 +529,7 @@ def search_and_combine_results(
                 chunk_id = f"{title}_{chunk_index}"
 
                 if chunk_id not in existing_chunk_ids:
-                    score, desc = _score_chunk_for_fts(chunk, query, terms, query_embedding, "any_term_or", term_weights)
+                    score, desc, coverage = _score_chunk_for_fts(chunk, query, terms, query_embedding, "any_term_or", term_weights)
                     existing_chunk_ids.add(chunk_id)
                     chunk_results.append({
                         "title": title, "content": _get_field(chunk, "content"),
@@ -698,10 +698,11 @@ def search_and_combine_results(
      # =========================================================================
      # Combine and rank results (lower _relevance_score = more relevant)
      # =========================================================================
-    combined_results = sorted(chunk_results, key=lambda r: r.get("_relevance_score", float('inf')))
+    combined_results = sorted(chunk_results, key=lambda r: r.get("_relevance_score", 0.0), reverse=True)
 
     # Per-note chunk limiting - prevent long notes from dominating results
-    MAX_CHUNKS_PER_NOTE = 5
+    # Reduced from 5 to 2 so recipe notes can appear in top results
+    MAX_CHUNKS_PER_NOTE = 2
     note_chunk_counts = {}
     limited_results = []
     for r in combined_results:
@@ -712,6 +713,53 @@ def search_and_combine_results(
             note_chunk_counts[title] = count + 1
     combined_results = limited_results
     print(f"After per-note limiting: {len(combined_results)} chunks (max {MAX_CHUNKS_PER_NOTE} per note)")
+    
+    # =========================================================================
+    # Meta-note demotion - penalize notes that are clearly search/test/meta notes
+    # =========================================================================
+    print("\n5) Applying meta-note demotion...")
+    
+    # Keywords that suggest a note is meta/test/documentation about the app, not a recipe
+    META_KEYWORDS = [
+        "apple mcp notes",  # All meta notes have this
+        "cluster stats",
+        "clustering concerns",
+        "search query test",
+        "topic generation",
+        "displaying cluster",
+        "note filtering",
+        "search button",
+        "apple mcp notes",
+    ]
+    
+    # Score adjustment multiplier for meta notes (1.0 = no penalty, lower = more demoted)
+    META_DEMOTION_FACTOR = 0.5
+    
+    def is_meta_note(title: str) -> bool:
+        """Detect if a note is clearly a meta/test log about the app."""
+        title_lower = title.lower()
+        for keyword in META_KEYWORDS:
+            if keyword in title_lower:
+                return True
+        return False
+    
+    meta_note_count = 0
+    for r in combined_results:
+        title = r.get("title", "")
+        if is_meta_note(title):
+            # Apply demotion by increasing the score (higher score = less relevant since we sort descending)
+            original_score = r.get("_relevance_score", 0.0)
+            r["_relevance_score"] = original_score * META_DEMOTION_FACTOR
+            r["_is_meta_note"] = True
+            meta_note_count += 1
+        else:
+            r["_is_meta_note"] = False
+    
+    print(f"  Demoted {meta_note_count} meta notes (factor: {META_DEMOTION_FACTOR})")
+    
+    # Re-sort after demotion
+    combined_results = sorted(combined_results, key=lambda r: r.get("_relevance_score", 0.0), reverse=True)
+    print(f"After meta-note demotion: {len(combined_results)} chunks re-sorted")
 
 
      # Count unique notes for summary
